@@ -1,0 +1,29 @@
+{
+  "catalog": "runs/catalog.features.jsonl",
+  "pairs": "data/alignment_pairs.jsonl",
+  "output": "runs/vrq.pt",
+  "epochs": 150,
+  "batch_size": 256,
+  "lr": 0.0001,
+  "dimension": 64,
+  "rq_sizes": [
+    2048,
+    512,
+    256
+  ],
+  "opq_sizes": [
+    256,
+    256
+  ],
+  "fit_samples": 50000,
+  "opq_iterations": 5,
+  "decay": 0.99,
+  "temperature": 0.07,
+  "margin": 0.2,
+  "weights": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ]
+}

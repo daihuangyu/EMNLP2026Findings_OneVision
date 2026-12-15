@@ -1,0 +1,8 @@
+{
+  "catalog": "data/catalog.jsonl",
+  "image_root": "data/images",
+  "checkpoint": "runs/alignment.pt",
+  "category_model": "BAAI/bge-small-zh-v1.5",
+  "output": "runs/catalog.features.jsonl",
+  "batch_size": 64
+}

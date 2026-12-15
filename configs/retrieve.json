@@ -1,0 +1,10 @@
+{
+  "catalog": "runs/catalog.sid.jsonl",
+  "image_root": "data/images",
+  "checkpoint": "runs/distill",
+  "queries": "data/queries.jsonl",
+  "output": "runs/retrieved.jsonl",
+  "beam_size": 10,
+  "limit": 10,
+  "history_limit": 8
+}

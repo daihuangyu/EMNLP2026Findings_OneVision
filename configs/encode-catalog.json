@@ -1,0 +1,6 @@
+{
+  "catalog": "runs/catalog.features.jsonl",
+  "checkpoint": "runs/vrq.pt",
+  "output": "runs/catalog.sid.jsonl",
+  "batch_size": 256
+}

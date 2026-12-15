@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "onevision-retrieval"
+version = "0.1.0"
+description = "Reference implementation of OneVision generative visual retrieval"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24",
+    "Pillow>=9.1",
+    "scikit-learn>=1.3",
+    "threadpoolctl>=3.1",
+    "tokenizers>=0.20",
+    "torch>=2.6",
+    "torchvision>=0.21",
+    "transformers>=4.49,<5",
+]
+
+[project.scripts]
+onevision = "onevision.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["onevision*"]

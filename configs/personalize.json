@@ -1,0 +1,11 @@
+{
+  "catalog": "runs/catalog.sid.jsonl",
+  "image_root": "data/images",
+  "epochs": 1,
+  "batch_size": 16,
+  "lr": 2e-05,
+  "records": "data/sessions.jsonl",
+  "init": "runs/sft",
+  "output": "runs/personalize",
+  "history_limit": 8
+}

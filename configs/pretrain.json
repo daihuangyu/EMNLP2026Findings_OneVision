@@ -1,0 +1,18 @@
+{
+  "catalog": "runs/train.sid.jsonl",
+  "image_root": "data/images",
+  "alignment": "runs/alignment.pt",
+  "bart": "facebook/bart-base",
+  "sizes": [
+    2048,
+    512,
+    256,
+    256,
+    256
+  ],
+  "output": "runs/pretrain",
+  "epochs": 10,
+  "batch_size": 16,
+  "lr": 8e-05,
+  "warmup": 0.05
+}

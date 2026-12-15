@@ -1,0 +1,12 @@
+{
+  "catalog": "data/catalog.jsonl",
+  "image_root": "data/images",
+  "pairs": "data/alignment_pairs.jsonl",
+  "output": "runs/alignment.pt",
+  "vision": "google/vit-base-patch16-224-in21k",
+  "epochs": 10,
+  "batch_size": 32,
+  "lr": 0.0001,
+  "dimension": 64,
+  "queue_size": 65536
+}
