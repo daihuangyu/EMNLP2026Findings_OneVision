@@ -56,7 +56,14 @@ class SIDTrie:
                 parent, token, child = expansions[index]
                 next_beams.append(((*beams[parent][0], token), child))
             beams = next_beams
-        return [(prefix, node, score) for (prefix, node), score in zip(beams, scores.tolist())]
+        results = []
+        for (prefix, node), score in zip(beams, scores.tolist()):
+            if score == -math.inf:
+                continue
+            if not math.isfinite(score):
+                raise ValueError("BART produced a non-finite SID score")
+            results.append((prefix, node, score))
+        return results
 
 
 def ranked_items(beams, vocabulary, limit):

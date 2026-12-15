@@ -1,6 +1,6 @@
 # Data format
 
-Each dataset is UTF-8 JSONL with one object per line. The examples use synthetic identifiers. Image paths are relative to `--image-root`. All view IDs referenced by an input must exist in its catalog. A catalog may include multiple views of the same item.
+Each dataset is UTF-8 JSONL with one object per line. The examples use synthetic identifiers. Image paths are relative to `--image-root`. View IDs consumed by a stage must exist in its catalog. A catalog may include multiple views of the same item.
 
 ## Catalog
 
@@ -27,7 +27,7 @@ Image alignment and VRQ use the alignment training pair file. Multi-view SFT tak
 {"views":["mug-front"]}
 ```
 
-A single view is a valid self-target for multi-view SFT. Image alignment and RQ training use two-view rows. When training RQ with in-batch negatives, sample pairs so semantically equivalent items are unlikely to appear as separate positives in the same batch.
+A single view is a valid self-target for multi-view SFT. Image alignment and RQ training use two-view rows. VRQ fitting reads feature vectors for the views in those training pairs. When training RQ with in-batch negatives, sample pairs so semantically equivalent items are unlikely to appear as separate positives in the same batch.
 
 ## Personalized training and preferences
 
@@ -45,7 +45,7 @@ DPO adds one or two lower-preference views as `rejected`. Remove rows with colli
 
 ## Inference queries and results
 
-The query image can be outside the catalog. History views must exist in the catalog.
+The query image can be outside the catalog. Retrieval uses the history limit saved in the checkpoint unless you set `--history-limit`. The retained history views must exist in the catalog.
 
 ```json
 {"query_id":"example-1","image":"queries/cup.png","short":["cup-front"]}

@@ -12,6 +12,14 @@ from transformers.modeling_outputs import BaseModelOutput
 
 PUBLIC_BART = "facebook/bart-base"
 PRETRAIN_TASKS = ("sid", "sid_title", "category", "category_title")
+DEFAULT_HISTORY_LIMIT = 8
+
+
+def recent_history(values, key, limit):
+    if limit < 0:
+        raise ValueError("History limit must be nonnegative")
+    count = min(limit, 5) if key == "short" else limit
+    return values[-count:] if count else ()
 
 
 def tiny_tokenizer():
@@ -71,17 +79,19 @@ class SIDVocabulary:
             value, add_special_tokens=False, truncation=True, max_length=limit
         )
 
-    def context(self, task, title="", short=(), long=(), history_limit=8):
+    def context(self, task, title="", short=(), long=(), history_limit=DEFAULT_HISTORY_LIMIT):
         tokens = [self.marker(task)]
         if task.endswith("_title"):
             tokens.extend(self.text(title, 64))
-        long_tokens = []
-        if long and history_limit:
+        long_tokens = [
+            token for codes in recent_history(long, "long", history_limit) for token in self.sid(codes)
+        ]
+        if long_tokens:
             tokens.insert(0, self.marker("long"))
-            long_tokens = [token for codes in long[-history_limit:] for token in self.sid(codes)]
-        if short and history_limit:
+        short = recent_history(short, "short", history_limit)
+        if short:
             tokens.append(self.marker("short"))
-            for codes in short[-min(history_limit, 5):]:
+            for codes in short:
                 tokens.extend(self.sid(codes))
                 tokens.append(self.marker("end_view"))
         return tokens + [self.tokenizer.eos_token_id], long_tokens
@@ -132,6 +142,7 @@ class GenerativeRetrieval(nn.Module):
     def __init__(self, vision, bart_config, bart=None):
         super().__init__()
         self.codebook_id = None
+        self.history_limit = DEFAULT_HISTORY_LIMIT
         self.vision = vision
         self.bart = bart if bart is not None else BartForConditionalGeneration(
             BartConfig.from_dict(bart_config)
@@ -162,8 +173,7 @@ class GenerativeRetrieval(nn.Module):
 
     @property
     def visual_tokens(self):
-        config = self.vision.config
-        return 1 + (config.image_size // config.patch_size) ** 2
+        return self.vision.visual_tokens
 
     def encode(self, images, context, keep=None, long_history=None):
         visual = self.project(prune_tokens(self.vision(images), keep))

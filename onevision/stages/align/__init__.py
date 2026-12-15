@@ -19,7 +19,7 @@ def fit_alignment(args):
     items = {item: n for n, item in enumerate(sorted({row["item_id"] for row in catalog.values()}))}
     vision = Vision.from_public(args.vision)
     model = ImageAlignment(AlignedVision(vision, args.dimension), queue_size=args.queue_size)
-    model.to(args.device)
+    model.to(args.device).train()
     optimizer = torch.optim.AdamW(model.query.parameters(), lr=args.lr)
     rng = random.Random(args.seed)
     for epoch in range(args.epochs):

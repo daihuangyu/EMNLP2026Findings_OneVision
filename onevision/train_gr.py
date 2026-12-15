@@ -3,12 +3,15 @@
 from copy import deepcopy
 import random
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import torch
 from torch.nn.utils.rnn import pad_sequence
 from transformers import BartTokenizerFast
 
-from .gr import GenerativeRetrieval, SIDVocabulary, next_token_loss
+from .gr import (
+    DEFAULT_HISTORY_LIMIT, GenerativeRetrieval, SIDVocabulary, next_token_loss, recent_history,
+)
 from .io import (
     batches, catalog_codebook, get_pairs, load_checkpoint, read_catalog, read_jsonl, save_checkpoint,
 )
@@ -19,33 +22,55 @@ from .vision import Vision
 
 def save_gr(path, model, vocabulary, inference_keep):
     path = Path(path)
-    vocabulary.tokenizer.save_pretrained(path / "tokenizer")
+    # The SID vocabulary and BART weights must become visible in the same atomic write.
+    with TemporaryDirectory() as temporary:
+        vocabulary.tokenizer.save_pretrained(temporary)
+        tokenizer_files = {
+            entry.name: entry.read_text(encoding="utf-8")
+            for entry in Path(temporary).iterdir() if entry.is_file()
+        }
     save_checkpoint(
         path / "model.pt", "gr", model, sizes=list(vocabulary.sizes),
         vision=model.vision.config.to_dict(), normalization=model.vision.normalization,
         bart=model.bart.config.to_dict(), inference_keep=inference_keep, codebook_id=model.codebook_id,
+        tokenizer_files=tokenizer_files, history_limit=model.history_limit,
     )
 
 
 def load_gr(path):
     path = Path(path)
     checkpoint = load_checkpoint(path / "model.pt", "gr")
-    tokenizer = BartTokenizerFast.from_pretrained(path / "tokenizer", local_files_only=True)
+    if "tokenizer_files" in checkpoint:
+        with TemporaryDirectory() as temporary:
+            for name, data in checkpoint["tokenizer_files"].items():
+                if Path(name).name != name or name in ("", ".", ".."):
+                    raise ValueError(f"Invalid tokenizer filename in {path}")
+                (Path(temporary) / name).write_text(data, encoding="utf-8")
+            tokenizer = BartTokenizerFast.from_pretrained(temporary, local_files_only=True)
+    else:
+        tokenizer = BartTokenizerFast.from_pretrained(path / "tokenizer", local_files_only=True)
+    if len(tokenizer) != checkpoint["bart"]["vocab_size"]:
+        raise ValueError(f"Tokenizer and model vocabulary sizes differ in {path}")
     vocabulary = SIDVocabulary(tokenizer, checkpoint["sizes"])
     vision = Vision(checkpoint["vision"], checkpoint["normalization"])
     model = GenerativeRetrieval(vision, checkpoint["bart"])
     model.load_state_dict(checkpoint["weights"])
     model.codebook_id = checkpoint.get("codebook_id")
+    model.history_limit = checkpoint.get("history_limit", DEFAULT_HISTORY_LIMIT)
     return model, vocabulary, checkpoint["inference_keep"]
 
 
-def resolve_history(row, catalog):
+def resolve_history(row, catalog, history_limit=DEFAULT_HISTORY_LIMIT):
     history = {}
     for key in ("short", "long"):
         values = row.get(key, [])
         if not isinstance(values, list):
             raise ValueError(f"{key} history must be an array of view IDs")
-        history[key] = [catalog[view]["sid"] for view in values]
+        recent = recent_history(values, key, history_limit)
+        for view in recent:
+            if not isinstance(view, str) or view not in catalog:
+                raise ValueError(f"{key} history references an unknown catalog view: {view!r}")
+        history[key] = [catalog[view]["sid"] for view in recent]
     return history
 
 
@@ -78,7 +103,7 @@ def make_batch(rows, stage, catalog, vision, vocabulary, rng, history_limit, dev
             source, labels = sft.sample(row, vocabulary, rng)
         else:
             source = row["query_image"]
-            history = resolve_history(row, catalog)
+            history = resolve_history(row, catalog, history_limit)
             labels = (dpo if stage == "dpo" else personalize).targets(row, catalog, vocabulary)
         inputs.append(vision.image(source))
         prompt, long_tokens = vocabulary.context(task, title, **history, history_limit=history_limit)
@@ -117,7 +142,9 @@ def train_gr(args):
             raise ValueError("The GR checkpoint and catalog have different VRQ codebooks")
     for view in catalog.values():
         vocabulary.sid(view["sid"])
-    if args.history_limit < 0 or args.beta <= 0 or args.temperature <= 0 or args.kd_weight < 0:
+    if args.history_limit is not None:
+        model.history_limit = args.history_limit
+    if model.history_limit < 0 or args.beta <= 0 or args.temperature <= 0 or args.kd_weight < 0:
         raise ValueError("Invalid GR training hyperparameters")
     model.to(args.device)
     teacher = None
@@ -145,7 +172,7 @@ def train_gr(args):
         for rows_in_batch in batches(rows, args.batch_size, rng):
             images, context, long_history, labels, sources, groups = make_batch(
                 rows_in_batch, args.stage, catalog, model.vision, vocabulary, rng,
-                args.history_limit, args.device,
+                model.history_limit, args.device,
             )
             optimizer.zero_grad(set_to_none=True)
             hidden, mask = model.encode(images, context, keep, long_history)

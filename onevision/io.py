@@ -74,10 +74,11 @@ def catalog_codebook(catalog):
     return identifiers.pop()
 
 
-def read_image(path, size, mean, std):
+def read_image(path, size, mean, std, resample=Image.Resampling.BICUBIC):
+    height, width = (size, size) if isinstance(size, int) else size
     with Image.open(path) as source:
         image = ImageOps.exif_transpose(source).convert("RGB")
-        image = image.resize((size, size), Image.Resampling.BICUBIC)
+        image = image.resize((width, height), resample)
         pixels = np.asarray(image, dtype=np.float32) / 255
     tensor = torch.from_numpy(pixels).permute(2, 0, 1)
     return (tensor - torch.tensor(mean)[:, None, None]) / torch.tensor(std)[:, None, None]

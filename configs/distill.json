@@ -9,6 +9,5 @@
   "output": "runs/distill",
   "min_tokens": 33,
   "kd_weight": 0.5,
-  "temperature": 1.0,
-  "history_limit": 8
+  "temperature": 1.0
 }

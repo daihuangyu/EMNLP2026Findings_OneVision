@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 from pathlib import Path
 import sys
 
@@ -16,6 +17,16 @@ from .trie import SIDTrie, ranked_items
 from .vision import PUBLIC_VIT
 
 
+def finite_float(value):
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError) as error:
+        raise argparse.ArgumentTypeError("expected a finite number") from error
+    if not math.isfinite(number):
+        raise argparse.ArgumentTypeError("expected a finite number")
+    return number
+
+
 @torch.inference_mode()
 def retrieve(args):
     model, vocabulary, checkpoint_keep = load_gr(args.checkpoint)
@@ -27,12 +38,13 @@ def retrieve(args):
     keep = args.keep_tokens if args.keep_tokens is not None else checkpoint_keep
     if keep is not None and not 1 <= keep <= model.visual_tokens:
         raise ValueError(f"keep-tokens must be between 1 and {model.visual_tokens}")
+    history_limit = model.history_limit if args.history_limit is None else args.history_limit
 
     def results():
         for query in read_jsonl(args.queries):
             pixels = model.vision.image(Path(args.image_root) / query["image"])
-            history = resolve_history(query, catalog)
-            context, long_tokens = vocabulary.context("sid", **history, history_limit=args.history_limit)
+            history = resolve_history(query, catalog, history_limit)
+            context, long_tokens = vocabulary.context("sid", **history, history_limit=history_limit)
             hidden, mask = model.encode(
                 pixels.unsqueeze(0).to(args.device), torch.tensor([context], device=args.device), keep,
                 torch.tensor([long_tokens], dtype=torch.long, device=args.device),
@@ -47,7 +59,7 @@ def retrieve(args):
         write_jsonl(args.output, results())
     else:
         for row in results():
-            print(json.dumps(row, ensure_ascii=False))
+            print(json.dumps(row, ensure_ascii=False, allow_nan=False))
 
 
 def make_parser():
@@ -67,7 +79,7 @@ def make_parser():
             command.add_argument("--batch-size", type=int, default=batch_size)
         if epochs:
             command.add_argument("--epochs", type=int, default=epochs)
-            command.add_argument("--lr", type=float, default=lr)
+            command.add_argument("--lr", type=finite_float, default=lr)
         return command
 
     def catalog_input(command, *, images=False, pairs=False):
@@ -95,10 +107,10 @@ def make_parser():
     vrq.add_argument("--opq-sizes", type=int, nargs="*", default=[256, 256])
     vrq.add_argument("--fit-samples", type=int, default=50_000)
     vrq.add_argument("--opq-iterations", type=int, default=5)
-    vrq.add_argument("--decay", type=float, default=0.99)
-    vrq.add_argument("--temperature", type=float, default=0.07)
-    vrq.add_argument("--margin", type=float, default=0.2)
-    vrq.add_argument("--weights", type=float, nargs=4, default=[1.0] * 4)
+    vrq.add_argument("--decay", type=finite_float, default=0.99)
+    vrq.add_argument("--temperature", type=finite_float, default=0.07)
+    vrq.add_argument("--margin", type=finite_float, default=0.2)
+    vrq.add_argument("--weights", type=finite_float, nargs=4, default=[1.0] * 4)
 
     encode = sub("encode-catalog", encode_catalog, "Encode catalog views as SIDs", batch_size=256)
     catalog_input(encode)
@@ -115,8 +127,8 @@ def make_parser():
         stage = sub(name, train_gr, help_text, batch_size=16, epochs=epochs, lr=lr)
         stage.set_defaults(stage=name, beta=0.05, temperature=1.0, kd_weight=0.5)
         catalog_input(stage, images=True)
-        stage.add_argument("--warmup", type=float, default=0.05 if name == "pretrain" else 0)
-        stage.add_argument("--history-limit", type=int, default=8)
+        stage.add_argument("--warmup", type=finite_float, default=0.05 if name == "pretrain" else 0)
+        stage.add_argument("--history-limit", type=int, help="Override the saved user-history limit")
         if name == "pretrain":
             stage.add_argument("--alignment", help="Initialize ViT from a trained alignment checkpoint")
             stage.add_argument("--vision", default=PUBLIC_VIT)
@@ -126,11 +138,11 @@ def make_parser():
             stage.add_argument("--records", required=True)
             stage.add_argument("--init", required=True)
         if name == "dpo":
-            stage.add_argument("--beta", type=float, default=0.05)
+            stage.add_argument("--beta", type=finite_float, default=0.05)
         if name == "distill":
             stage.add_argument("--min-tokens", type=int, default=33)
-            stage.add_argument("--temperature", type=float, default=1.0)
-            stage.add_argument("--kd-weight", type=float, default=0.5)
+            stage.add_argument("--temperature", type=finite_float, default=1.0)
+            stage.add_argument("--kd-weight", type=finite_float, default=0.5)
 
     search = sub("retrieve", retrieve, "Retrieve catalog items with Trie beam search", output=False)
     catalog_input(search, images=True)
@@ -140,7 +152,7 @@ def make_parser():
     search.add_argument("--beam-size", type=int, default=10)
     search.add_argument("--limit", type=int, default=10)
     search.add_argument("--keep-tokens", type=int)
-    search.add_argument("--history-limit", type=int, default=8)
+    search.add_argument("--history-limit", type=int, help="Override the saved user-history limit")
 
     sub("demo", run_demo, "Run the end-to-end synthetic demo")
     return parser
@@ -177,6 +189,11 @@ def config_arguments(parser, argv):
         if any(type(entry) not in (str, int, float) for entry in values):
             parser.error(f"config option {key} must contain strings or numbers")
         if isinstance(value, list):
+            try:
+                for entry in values:
+                    finite_float(entry)
+            except argparse.ArgumentTypeError:
+                parser.error(f"config option {key} must contain a list of finite numbers")
             options.extend([option, *map(str, values)])
         else:
             options.append(f"{option}={value}")
@@ -186,14 +203,16 @@ def config_arguments(parser, argv):
 def main(argv=None):
     parser = make_parser()
     args = parser.parse_args(config_arguments(parser, argv))
-    for field in ("epochs", "batch_size", "fit_samples", "dimension"):
-        if hasattr(args, field) and getattr(args, field) < 1:
+    for field in ("epochs", "batch_size", "fit_samples", "dimension", "queue_size",
+                  "min_tokens", "keep_tokens", "beam_size", "limit"):
+        value = getattr(args, field, None)
+        if value is not None and value < 1:
             parser.error(f"--{field.replace('_', '-')} must be positive")
     if hasattr(args, "lr") and args.lr <= 0:
         parser.error("--lr must be positive")
     if hasattr(args, "warmup") and not 0 <= args.warmup <= 1:
         parser.error("--warmup must be a fraction between 0 and 1")
-    if hasattr(args, "history_limit") and args.history_limit < 0:
+    if getattr(args, "history_limit", None) is not None and args.history_limit < 0:
         parser.error("--history-limit must be nonnegative")
     torch.manual_seed(args.seed)
     args.function(args)

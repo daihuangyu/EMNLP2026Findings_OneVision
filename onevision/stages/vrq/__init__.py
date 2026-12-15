@@ -23,6 +23,11 @@ def feature_matrix(catalog, key, required=True):
 
 def fit_vrq(args):
     catalog = read_catalog(args.catalog)
+    pairs = [pair for pair in get_pairs(args.pairs, catalog) if len(pair) == 2]
+    if not pairs:
+        raise ValueError("VRQ codebook training requires paired views")
+    training_views = {record["view_id"] for pair in pairs for record in pair}
+    catalog = {view: row for view, row in catalog.items() if view in training_views}
     visual = feature_matrix(catalog, "visual_features")
     category = feature_matrix(catalog, "category_features")
     statistics = (
@@ -30,12 +35,7 @@ def fit_vrq(args):
         if args.opq_sizes else torch.empty(len(catalog), 0)
     )
     positions = {view: index for index, view in enumerate(catalog)}
-    paired = [
-        [positions[record["view_id"]] for record in pair]
-        for pair in get_pairs(args.pairs, catalog) if len(pair) == 2
-    ]
-    if not paired:
-        raise ValueError("VRQ codebook training requires paired views")
+    paired = torch.tensor([[positions[record["view_id"]] for record in pair] for pair in pairs])
     if args.temperature <= 0 or args.margin < 0 or args.opq_iterations < 0:
         raise ValueError("Invalid VRQ training hyperparameters")
     settings = {
@@ -45,10 +45,7 @@ def fit_vrq(args):
     }
     model = VRQ(**settings).to(args.device)
     generator = torch.Generator().manual_seed(args.seed)
-    paired = torch.tensor(paired)
-    training_views = paired.unique()
-    permutation = torch.randperm(len(training_views), generator=generator)[: args.fit_samples]
-    selection = training_views[permutation]
+    selection = torch.randperm(len(catalog), generator=generator)[: args.fit_samples]
     sample_visual = visual[selection].to(args.device)
     sample_category = category[selection].to(args.device)
     model.rq.initialize(sample_visual, sample_category, args.seed)

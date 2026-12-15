@@ -5,6 +5,5 @@
   "queries": "data/queries.jsonl",
   "output": "runs/retrieved.jsonl",
   "beam_size": 10,
-  "limit": 10,
-  "history_limit": 8
+  "limit": 10
 }

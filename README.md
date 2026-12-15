@@ -82,7 +82,7 @@ Create `runs/train.sid.jsonl` by selecting the pretraining views from the encode
 
 ### Trie-constrained retrieval
 
-Build a Trie from the encoded catalog. Search expands valid SID prefixes by cumulative token log-probability, maps leaf SIDs to their catalog items, and deduplicates item IDs. A distilled checkpoint stores its inference token budget. `--keep-tokens` overrides that budget.
+Build a Trie from the encoded catalog. Search expands valid SID prefixes by cumulative token log-probability, maps leaf SIDs to their catalog items, and deduplicates item IDs. GR checkpoints store the tokenizer and the history limit alongside the model weights. A distilled checkpoint also stores its visual token budget. Use `--history-limit` and `--keep-tokens` to override those settings.
 
 ```bash
 onevision retrieve --catalog runs/catalog.sid.jsonl --image-root data/images \

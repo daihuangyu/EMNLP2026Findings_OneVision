@@ -31,12 +31,18 @@ class Vision(nn.Module):
             return cls(config.to_dict(), {"mean": [0.5] * 3, "std": [0.5] * 3})
         processor = AutoImageProcessor.from_pretrained(model_id, use_fast=False)
         backbone = ViTModel.from_pretrained(model_id, add_pooling_layer=False, use_safetensors=True)
-        normalization = {"mean": processor.image_mean, "std": processor.image_std}
+        normalization = {
+            "mean": processor.image_mean, "std": processor.image_std, "resample": int(processor.resample),
+        }
         return cls(backbone.config.to_dict(), normalization, backbone)
 
     @property
     def config(self):
         return self.backbone.config
+
+    @property
+    def visual_tokens(self):
+        return self.backbone.embeddings.patch_embeddings.num_patches + 1
 
     def image(self, path):
         return read_image(path, self.config.image_size, **self.normalization)
@@ -72,11 +78,17 @@ class ImageAlignment(nn.Module):
         self.register_buffer("queue_items", torch.full((queue_size,), -1))
         self.position = 0
 
+    def train(self, mode=True):
+        super().train(mode)
+        self.key.eval()
+        return self
+
     def forward(self, first, second, first_ids, second_ids):
         query = self.query(first)
         with torch.no_grad():
-            for key_param, query_param in zip(self.key.parameters(), self.query.parameters()):
-                key_param.mul_(self.momentum).add_(query_param, alpha=1 - self.momentum)
+            if self.training:
+                for key_param, query_param in zip(self.key.parameters(), self.query.parameters()):
+                    key_param.mul_(self.momentum).add_(query_param, alpha=1 - self.momentum)
             key = self.key(second)
         positive = (query * key).sum(dim=-1)
         valid_queue = self.queue_items.ge(0)
@@ -87,8 +99,9 @@ class ImageAlignment(nn.Module):
         logits = torch.cat((positive[:, None], negative), dim=1) / self.temperature
         contrastive = F.cross_entropy(logits, torch.zeros_like(first_ids))
         triplet = F.relu(self.margin + negative.max(dim=1).values - positive).mean()
-        with torch.no_grad():
-            self.enqueue(key, second_ids)
+        if self.training:
+            with torch.no_grad():
+                self.enqueue(key, second_ids)
         return contrastive + triplet
 
     def enqueue(self, keys, item_ids):
